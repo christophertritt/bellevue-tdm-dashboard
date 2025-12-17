@@ -1,0 +1,76 @@
+name: Streamlit App CI
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: [3.8, 3.9, '3.10', '3.11']
+
+    steps:
+    - uses: actions/checkout@v3
+    
+    - name: Set up Python ${{ matrix.python-version }}
+      uses: actions/setup-python@v4
+      with:
+        python-version: ${{ matrix.python-version }}
+    
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        pip install pytest pytest-cov
+    
+    - name: Verify data file exists
+      run: |
+        if [ ! -f "tdm_chart_data.json" ]; then
+          echo "Error: tdm_chart_data.json not found"
+          exit 1
+        fi
+    
+    - name: Check Python syntax
+      run: |
+        python -m py_compile tdm_visualization_app.py
+    
+    - name: Validate JSON data
+      run: |
+        python -c "import json; json.load(open('tdm_chart_data.json'))"
+    
+    - name: Test Streamlit app loads
+      run: |
+        timeout 30 streamlit run tdm_visualization_app.py --server.headless true --server.port 8501 &
+        sleep 10
+        curl -f http://localhost:8501 || exit 1
+
+  lint:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v3
+    
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.10'
+    
+    - name: Install linting tools
+      run: |
+        python -m pip install --upgrade pip
+        pip install flake8 black
+    
+    - name: Lint with flake8
+      run: |
+        # Stop the build if there are Python syntax errors or undefined names
+        flake8 tdm_visualization_app.py --count --select=E9,F63,F7,F82 --show-source --statistics
+        # Exit-zero treats all errors as warnings
+        flake8 tdm_visualization_app.py --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
+    
+    - name: Check code formatting with black
+      run: |
+        black --check tdm_visualization_app.py || echo "Consider running 'black tdm_visualization_app.py'"
